@@ -105,7 +105,10 @@ window.DB = (function () {
     },
     async loadProfile() {
       const { data } = await remote().from("profiles").select("*").eq("id", this.session.user.id).maybeSingle();
-      this.profile = data || null;
+      const ends = data && data.access_expires_at ? new Date(data.access_expires_at).getTime() : null;
+      this.profile = data && (!ends || ends > Date.now()) ? data : null; // the database refuses expired accounts too
+      clearTimeout(this.expiryTimer);
+      if (this.profile && ends) this.expiryTimer = setTimeout(() => window.dispatchEvent(new Event("signal:expired")), Math.min(ends - Date.now(), 2147483647));
       if (data) {
         const name = data.full_name || this.session.user.email;
         window.SignalConfig.currentUser = {
@@ -116,17 +119,21 @@ window.DB = (function () {
       }
       return this.profile;
     },
-    async signIn(email, password) {
+    async signIn(login, password) {
+      // a plain username maps to an internal address (Supabase Auth needs an email)
+      const email = login.includes("@") ? login : login.toLowerCase() + "@" + window.SignalConfig.usernameDomain;
       const { data, error } = await remote().auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message === "Invalid login credentials" ? "Email or password is not correct." : error.message);
+      if (error) throw new Error(error.message === "Invalid login credentials" ? "Username/email or password is not correct." : error.message);
       this.session = data.session;
       if (!(await this.loadProfile())) {
         await this.signOut();
-        throw new Error("This account has no Signal System profile yet. Ask an admin to add one.");
+        throw new Error("This account has no active access (not set up yet, or its access period has ended). Ask an admin.");
       }
       return this.session;
     },
     async signOut() {
+      clearTimeout(this.expiryTimer);
+      localStorage.removeItem(DEMO_KEY);
       stopRealtime();
       const r = remote(); if (r) await r.auth.signOut();
       this.session = null; this.profile = null; live = false;
@@ -140,7 +147,7 @@ window.DB = (function () {
       return true;
     },
     canDecide(category) {
-      const r = this.role(); if (r === "admin") return true;
+      const r = this.role(); if (r === "admin" || isDemo()) return true; // demo: sample data only
       const pol = Store().list("policies").find((p) => p.category === category);
       return !!(pol && pol.delegate_role && pol.delegate_role === r);
     },
@@ -149,7 +156,17 @@ window.DB = (function () {
   /* ---------------- live sync ---------------- */
   let live = false, chain = Promise.resolve();
   const knownStage = {};
-  const isLive = () => live && Auth.signedIn() && !!remote();
+  const isDemo = () => !!(Auth.signedIn() && Auth.profile.is_demo);
+  const isLive = () => live && Auth.signedIn() && !isDemo() && !!remote();
+  const ready = () => isLive() || isDemo(); // approvals + outbox usable
+  // Demo account: fictional workspace kept in this browser only (nothing is read from or sent to Supabase)
+  const DEMO_KEY = "signal_demo";
+  function loadDemo(fresh) {
+    if (fresh || localStorage.getItem(DEMO_KEY) !== Auth.profile.id) {
+      silently(() => Store().replaceAll(window.SignalDemo()));
+      localStorage.setItem(DEMO_KEY, Auth.profile.id);
+    }
+  }
   const enqueue = (task) => (chain = chain.then(task).catch((e) => console.error("[sync]", e)));
 
   async function refreshRow(coll, id) {
@@ -216,6 +233,8 @@ window.DB = (function () {
 
   async function start() {
     if (!Auth.signedIn()) return;
+    if (isDemo()) return loadDemo();
+    localStorage.removeItem(DEMO_KEY);
     const r = remote();
     // first sign-in on a fresh project: upload the master data (services + templates) once
     if (!migrated()) {
@@ -325,6 +344,21 @@ window.DB = (function () {
       silently(() => Store().insert("leadActivities", data, false)); changed();
       return data;
     },
+  };
+
+  // same actions on the sample workspace, no database involved
+  const demoGov = {
+    async request(a) { return Store().insert("approvals", { ...a, status: "pending", requested_at: new Date().toISOString(), due_at: new Date(Date.now() + 864e5).toISOString(), payload_hash: "demo" + uuid().replace(/-/g, "") }, false); },
+    async decide(id, status, note, instructions) { Store().update("approvals", id, { status, decision_note: note || null, instructions: instructions || null, decided_at: new Date().toISOString() }, false); },
+    async queue(approvalId) {
+      const a = Store().get("approvals", approvalId);
+      return Store().insert("outbox", { approval_id: a.id, lead_id: a.lead_id, client_id: a.client_id, ...a.payload, status: "ready", created_at: new Date().toISOString() }, false);
+    },
+    async mark(id, status, note) {
+      const now = new Date().toISOString(), o = Store().update("outbox", id, { status, sent_at: status === "sent" ? now : null, provider_ref: status === "sent" ? note || "sent by hand" : null, failure: status === "failed" ? note : null }, false);
+      if (status === "sent" && o.lead_id) Store().insert("leadActivities", { lead_id: o.lead_id, kind: o.channel, channel: o.channel, direction: "outbound", body: o.body, occurred_at: now }, false);
+    },
+    async logConversation(a) { return Store().insert("leadActivities", { ...a, kind: a.channel || "note", occurred_at: new Date().toISOString() }, false); },
   };
 
   /* ---------------- legacy adapter API (kept for compatibility) ---------------- */
@@ -456,5 +490,5 @@ window.DB = (function () {
   // mirror every Store change while signed in
   window.SignalStore.subscribe((evt) => { if (!quiet && isLive() && evt && evt.type) enqueue(() => mirror(evt)); });
 
-  return { from, Auth, Realtime, Storage, useRemote, migrated, test, push, pull, start, refresh, gov, isLive, moveLead, uuid };
+  return { from, Auth, Realtime, Storage, useRemote, migrated, test, push, pull, start, refresh, get gov() { return isDemo() ? demoGov : gov; }, isLive, isDemo, ready, loadDemo, moveLead, uuid };
 })();

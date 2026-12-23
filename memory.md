@@ -107,6 +107,12 @@ App sekarang **live ke Supabase** (bukan lagi local mode + Push/Pull manual).
 - Mode offline/demo: `localStorage.signal_supabase_key = "local"`.
 - **Cache:** dulu `/assets/*` di-cache `immutable` 1 tahun padahal nama file tidak berubah → browser lama tetap memakai JS lama. Sekarang JS/CSS `max-age=0, must-revalidate` (CDN Vercel tetap cache, browser cek ulang tiap load) + `?v=20261109` di `index.html` untuk melewati cache lama. Deploy berikutnya tidak perlu bump versi lagi.
 
+## Akun demo + akses berbatas waktu (23 Des 2026)
+
+- `profiles.is_demo` = akun demo: bisa login, tetapi database menolak SEMUA data asli. App memuat `assets/js/demo.js` (data fiktif, tanggal relatif), tersimpan di browser orang itu saja; Settings -> Reset demo mengembalikan isinya.
+- `profiles.access_expires_at` = batas waktu akses (null = permanen); lewat waktunya akses mati seketika di database dan app otomatis sign out.
+- Login bisa memakai username: `<username>` -> `<username>@signalsystem.vercel.app` (`config.js usernameDomain`).
+
 ## Next Step (belum dikerjakan)
 
 1. Isi kredensial di Settings → Supabase (atau `localStorage` `signal_supabase_url/key`) lalu ganti adapter lokal di `db.js` ke client Supabase asli.

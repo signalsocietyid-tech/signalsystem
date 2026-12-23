@@ -22,6 +22,7 @@ window.SignalConfig = {
     url: localStorage.getItem("signal_supabase_url") || "https://awxxvxlbebwlzgkepdsb.supabase.co",
     anonKey: localStorage.getItem("signal_supabase_key") === "local" ? "" : (localStorage.getItem("signal_supabase_key") || "sb_publishable_IyL3isPDXBANHehMlkTTNg_7JvJW0vN"),
   },
+  usernameDomain: "signalsystem.vercel.app", // username login: <username>@<this>, no mailbox needed
   // order matters: the database lets leads move forward freely; moving back,
   // Lost and Nurture need a reason; past Qualified needs a real conversation
   pipelineStages: ["New Lead","Qualified","Contacted","Discovery","Solutioning","Proposal","Negotiation","Won","Lost","Nurture"],

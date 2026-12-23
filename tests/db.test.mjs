@@ -163,3 +163,26 @@ test('deletes: admins may delete leads, others may not; governance records never
   assert.ok((await one(U.admin, `select count(*)::int n from public.audit_log where table_name = 'leads' and op = 'DELETE' and row_id = $1::text`, [id])).n === 1, 'deletion is audited');
   await assert.rejects(as(U.member, `update public.profiles set role = 'admin' where id = $1`, [U.member]), /Only an admin/);
 });
+
+test('time-limited account: works until it expires, then loses all access; cannot extend itself', async () => {
+  const demo = '00000000-0000-0000-0000-00000000000f';
+  await db.exec(`insert into auth.users (id) values ('${demo}');
+    insert into public.profiles (id, full_name, role, access_expires_at) values ('${demo}', 'Demo', 'member', now() + interval '1 day');`);
+  assert.ok((await as(demo, 'select id from public.clients')).length > 0);
+  await as(demo, `insert into public.clients (company_name) values ('Made by demo')`);
+  await assert.rejects(as(demo, `update public.profiles set access_expires_at = null where id = $1`, [demo]), /Only an admin/);
+  await sys(`update public.profiles set access_expires_at = now() - interval '1 minute' where id = $1`, [demo]);
+  assert.equal((await as(demo, 'select id from public.clients')).length, 0, 'expired: sees nothing');
+  await assert.rejects(as(demo, `insert into public.clients (company_name) values ('Late')`), /row-level security/);
+  await assert.rejects(as(demo, `update public.profiles set access_expires_at = null where id = $1`, [demo]).then((r) => { if (!r.length) throw new Error('Only an admin (no row)'); }), /Only an admin/);
+  assert.ok((await as(U.admin, 'select id from public.clients')).length > 0, 'permanent accounts unaffected');
+});
+
+test('demo account: signs in and reads its own profile, but no business data at all', async () => {
+  const id = '00000000-0000-0000-0000-0000000000aa';
+  await db.exec(`insert into auth.users (id) values ('${id}'); insert into public.profiles (id, full_name, role, is_demo) values ('${id}', 'Demo', 'member', true);`);
+  assert.deepEqual((await as(id, 'select full_name, is_demo from public.profiles')), [{ full_name: 'Demo', is_demo: true }]);
+  for (const t of ['clients', 'leads', 'invoices', 'approvals', 'outbox', 'activities', 'audit_log', 'notifications']) assert.equal((await as(id, `select * from public.${t}`)).length, 0, t);
+  await assert.rejects(as(id, `insert into public.clients (company_name) values ('X')`), /row-level security/);
+  await assert.rejects(as(id, `update public.profiles set is_demo = false where id = $1`, [id]), /Only an admin/);
+});

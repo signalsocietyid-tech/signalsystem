@@ -24,7 +24,7 @@ window.SignalColumns = {"accounts":["id","organization_id","name","type","curren
   "notifications":["id","profile_id","title","body","kind","link","is_read","created_at"],
   "organizations":["id","name","slug","logo_url","created_at","updated_at"],
   "outbox":["id","approval_id","lead_id","contact_id","channel","recipient","subject","body","status","sent_at","sent_by","provider_ref","failure","created_by","created_at","client_id"],
-  "profiles":["id","organization_id","full_name","avatar_url","role","title","created_at","updated_at"],
+  "profiles":["id","organization_id","full_name","avatar_url","role","title","created_at","updated_at","access_expires_at","is_demo"],
   "project_members":["project_id","profile_id","role"],
   "projects":["id","organization_id","client_id","service_key","name","description","status","health","health_override","progress_override","start_date","deadline","budget","contract_value","estimated_cost","owner","created_at","updated_at","deleted_at"],
   "purchase_order_items":["id","purchase_order_id","description","qty","unit_price","amount"],

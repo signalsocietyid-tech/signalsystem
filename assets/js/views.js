@@ -839,17 +839,17 @@ window.Views = (function () {
 
   function settings() {
     const u = U(), DB = window.DB, me = C().currentUser;
-    const live = DB.isLive();
+    const live = DB.isLive(), demo = DB.isDemo();
     return head("Settings", "Your account, sync with Supabase, roles and danger zone.", "") + `
     <div class="grid lg:grid-cols-2 gap-4">
       <div class="card p-5"><div class="font-bold text-[.85rem] mb-3">Your account</div>
-        ${live ? `<div class="flex items-center gap-3 mb-4">${u.avatar(me.name, 40)}<div><div class="font-bold text-[.9rem]">${u.esc(me.name)}</div><div class="text-[.76rem] text-zinc-500">${u.esc(me.email || "")} · ${u.esc(me.role)}</div></div></div>
+        ${live || demo ? `<div class="flex items-center gap-3 mb-4">${u.avatar(me.name, 40)}<div><div class="font-bold text-[.9rem]">${u.esc(me.name)}</div><div class="text-[.76rem] text-zinc-500">${u.esc(me.email || "")} · ${u.esc(me.role)}</div></div></div>
           <button class="btn-g" data-action="sign-out">Sign out</button>`
         : `<p class="text-[.8rem] text-zinc-500">Local mode — no account. Data stays in this browser only.</p>`}</div>
       <div class="card p-5"><div class="font-bold text-[.85rem] mb-1">Sync</div>
-        <div class="text-[.76rem] font-semibold mb-3">${live ? `<span class="text-green-600">● Live — every change is saved to Supabase</span>` : `<span class="text-zinc-400">○ Local mode</span>`}</div>
+        <div class="text-[.76rem] font-semibold mb-3">${live ? `<span class="text-green-600">● Live — every change is saved to Supabase</span>` : `<span class="text-zinc-400">${demo ? "○ Demo — sample data, kept in this browser only" : "○ Local mode"}</span>`}</div>
         <p class="text-[.76rem] text-zinc-500 mb-3">Project <b class="font-num">${u.esc(C().supabase.url.replace(/^https:\/\//, ""))}</b>. The database checks every change: who may edit, who may decide approvals, and what may be sent.</p>
-        <div class="flex flex-wrap gap-2"><button class="btn-g" data-action="pull-sb">↻ Refresh from Supabase</button>${DB.migrated() ? "" : `<button class="btn-p" data-action="push-sb">↑ Push local data (once)</button>`}</div></div>
+        <div class="flex flex-wrap gap-2 ${demo ? "hidden" : ""}"><button class="btn-g" data-action="pull-sb">↻ Refresh from Supabase</button>${DB.migrated() ? "" : `<button class="btn-p" data-action="push-sb">↑ Push local data (once)</button>`}</div></div>
       <div class="card p-5"><div class="font-bold text-[.85rem] mb-3">Roles & permissions</div>
         ${[["Admin", "CEO — full access, decides every approval"], ["Manager", "Create · Edit · decides outreach, messages, meetings, scope changes"], ["Member", "Create · Edit · requests approvals"], ["Finance", "Create · Edit"], ["Marketing", "Create · Edit"], ["Viewer", "Read only"]].map((r) => `<div class="flex items-center gap-2 py-1.5 border-b border-[#F4F4F2] last:border-0 text-[.8rem]"><span class="font-semibold w-24">${r[0]}</span><span class="text-zinc-500">${r[1]}</span></div>`).join("")}
         <p class="text-[.72rem] text-zinc-400 mt-3">Roles are set per person in Supabase (table <span class="font-num">profiles</span>). Only an admin can change them.</p></div>
@@ -875,7 +875,7 @@ window.Views = (function () {
 
   function approvals() {
     const s = S(), u = U(), DB = window.DB;
-    if (!DB.isLive()) return head("Approvals", "Every message and decision that leaves Signal Society needs a recorded yes.", "") + notLive();
+    if (!DB.ready()) return head("Approvals", "Every message and decision that leaves Signal Society needs a recorded yes.", "") + notLive();
     const all = s.list("approvals");
     const open = all.filter((a) => ["pending", "deferred"].includes(a.status)).sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)));
     const late = open.filter((a) => a.due_at && new Date(a.due_at) < new Date());
@@ -923,7 +923,7 @@ window.Views = (function () {
 
   function outbox() {
     const s = S(), u = U(), DB = window.DB;
-    if (!DB.isLive()) return head("Outbox", "Approved messages wait here until they are sent.", "") + notLive();
+    if (!DB.ready()) return head("Outbox", "Approved messages wait here until they are sent.", "") + notLive();
     const items = s.list("outbox");
     const ready = items.filter((o) => o.status === "ready");
     const approvedNotQueued = s.list("approvals").filter((a) => a.status === "approved" && a.payload && a.payload.recipient && !items.some((o) => o.approval_id === a.id));
@@ -955,7 +955,7 @@ window.Views = (function () {
         <div class="flex items-center gap-2 mb-6"><img src="logosignalsociety/logosignalsociety.png" alt="" class="w-8 h-8 rounded-lg"/><div><div class="font-extrabold tracking-tight">Signal System</div><div class="text-[.7rem] text-zinc-400">SIGNAL SOCIETY</div></div></div>
         <h1 class="text-[1.2rem] font-extrabold tracking-tight mb-1">Sign in</h1>
         <p class="text-[.78rem] text-zinc-500 mb-5">Accounts are created by an admin — there is no public sign-up.</p>
-        <label class="lbl" for="login-email">Email</label><input id="login-email" name="email" type="email" class="inp mb-3" autocomplete="email" required/>
+        <label class="lbl" for="login-email">Email or username</label><input id="login-email" name="email" type="text" class="inp mb-3" autocomplete="username" autocapitalize="none" spellcheck="false" required/>
         <label class="lbl" for="login-password">Password</label><input id="login-password" name="password" type="password" class="inp mb-4" autocomplete="current-password" required/>
         ${error ? `<div class="text-[.78rem] rounded-lg p-2.5 mb-3" role="alert" style="background:#FEF2F2;color:#B91C1C">${u.esc(error)}</div>` : ""}
         <button class="btn-a w-full" id="login-submit">Sign in</button>

@@ -99,11 +99,11 @@
       return `<a href="${n.route}" class="navlink ${active ? "active" : ""}"><span class="navdot"></span><span class="flex-1">${n.label}</span>${badge ? `<span class="text-[.62rem] font-bold px-1.5 py-0.5 rounded-full" style="background:#FF6600;color:#fff">${badge}</span>` : ""}</a>`;
     }).join("");
     // who is signed in + where data lives
-    const me = C().currentUser, live = window.DB.isLive();
+    const me = C().currentUser, live = window.DB.isLive(), demo = window.DB.isDemo();
     const chip = document.getElementById("sync-chip");
-    if (chip) chip.innerHTML = `<span class="dot" style="background:${live ? "#16A34A" : "#A1A1AA"}"></span>${live ? "Live · Supabase" : "Local mode"}`;
+    if (chip) chip.innerHTML = `<span class="dot" style="background:${live ? "#16A34A" : "#A1A1AA"}"></span>${live ? "Live · Supabase" : demo ? "Demo · data contoh" : "Local mode"}`;
     const setText = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
-    setText("me-name", me.name); setText("me-role", me.role + (live ? " · Live" : " · Local"));
+    setText("me-name", me.name); setText("me-role", me.role + (live ? " · Live" : demo ? " · Demo" : " · Local"));
     setText("btn-avatar", me.initials || "SS");
     // topbar badges
     const unread = S().list("notifications").filter((n) => !n.is_read).length;
@@ -252,7 +252,7 @@
   }
 
   function requestMessage(o) {
-    if (!window.DB.isLive()) return U().toast("Sign in first", "Messages need an approval — sign in from Settings.");
+    if (!window.DB.ready()) return U().toast("Sign in first", "Messages need an approval — sign in from Settings.");
     const canDecide = window.DB.Auth.canDecide(o.category);
     const chOpts = C().approvalChannels.map(([v, l]) => `<option value="${v}" ${v === o.channel ? "selected" : ""}>${l}</option>`).join("");
     const read = () => { const v = {}; document.querySelectorAll("#modal-body [name]").forEach((el) => (v[el.name] = el.value.trim())); return v; };
@@ -905,7 +905,7 @@
       <div class="text-[.8rem] rounded-lg p-3 mb-4" style="background:#FFF1E8">Expected revenue <b class="font-num">${u.money((+l.deal_value || 0) * (+l.probability || 0) / 100)}</b></div>
       <div class="flex gap-2"><button class="btn-a flex-1" id="l-save">Save Changes</button><button class="btn-p" id="l-convert">Convert to client</button></div>
       <button class="btn-g w-full mt-2 !text-red-600 !border-red-200" id="l-del">Delete lead</button>
-      ${window.DB.isLive() ? leadConversation(l) : ""}`);
+      ${window.DB.ready() ? leadConversation(l) : ""}`);
     document.getElementById("l-save").onclick = () => {
       const to = document.getElementById("l-stage").value, reason = document.getElementById("l-reason").value.trim();
       const val = +document.getElementById("l-val").value || 0, prob = +document.getElementById("l-prob").value || 0;
@@ -1062,6 +1062,7 @@
     }
     if (a === "disconnect-sb") { localStorage.removeItem("signal_supabase_url"); localStorage.removeItem("signal_supabase_key"); U().toast("Reload to apply."); return render(); }
     if (a === "reset") {
+      if (window.DB.isDemo()) return U().confirmDestructive("Reset demo?", "Your changes are discarded and the sample data is restored.", () => { window.DB.loadDemo(true); render(); }, "Reset demo");
       if (window.DB.isLive()) return U().confirmDestructive("Clear local cache?", "This browser's copy is cleared and reloaded from Supabase. Nothing in the database is deleted.", () => { S().reset(); window.DB.pull().then(() => { U().toast("Reloaded from Supabase."); render(); }); }, "Clear cache");
       return U().confirmDestructive("Reset demo data?", "All local changes will be replaced with fresh seed data.", () => { S().reset(); render(); });
     }
@@ -1212,10 +1213,12 @@
       renderNav();
       if (["#/approvals", "#/outbox", "#/dashboard"].includes(location.hash.split("?")[0]) && !document.getElementById("modal")) render();
     });
+    // time-limited account ran out: sign out and drop this browser's copy of the data
+    window.addEventListener("signal:expired", () => window.DB.Auth.signOut().then(() => { S().reset(); U().closeModal(); U().closeDrawer(); showLogin("Your access period has ended. Ask an admin to extend it."); }));
     if (!location.hash) location.hash = "#/dashboard";
     if (window.DB.useRemote()) {
       document.getElementById("view").innerHTML = `<div class="py-20 text-center text-[.85rem] text-zinc-400">Loading workspace…</div>`;
-      try { await window.DB.Auth.init(); if (window.DB.Auth.signedIn()) await window.DB.start(); }
+      try { await window.DB.Auth.init(); if (window.DB.Auth.signedIn()) await window.DB.start(); else if (window.DB.Auth.session) { await window.DB.Auth.signOut(); S().reset(); } }
       catch (e) { U().toast("Could not reach Supabase", e.message); }
     }
     render();
